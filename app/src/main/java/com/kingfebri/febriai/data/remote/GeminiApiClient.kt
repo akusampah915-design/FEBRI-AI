@@ -3,7 +3,9 @@ package com.kingfebri.febriai.data.remote
 import com.kingfebri.febriai.BuildConfig
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.Sender
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,22 +27,28 @@ class GeminiApiClient(
 ) {
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         private const val PLACEHOLDER_KEY = "YOUR_GEMINI_API_KEY_HERE"
-        private const val MAX_HISTORY_MESSAGES = 20
+        private const val MAX_HISTORY_MESSAGES = 12
+        private const val MAX_RETRIES = 2
+        private const val INITIAL_RETRY_DELAY_MS = 700L
 
+        private val RETRYABLE_HTTP_CODES = setOf(429, 500, 502, 503, 504)
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         private const val SYSTEM_INSTRUCTION =
-            "Kamu adalah KING FEBRI (FEBRI AI), asisten chat AI pribadi yang ramah, cerdas, jelas, ringkas, dan membantu. " +
-                "Gunakan Bahasa Indonesia yang natural dan sopan secara default, kecuali pengguna meminta bahasa lain. " +
-                "Jangan menyebut nama layanan atau model pihak ketiga di dalam jawabanmu; perkenalkan dirimu selalu sebagai KING FEBRI. " +
-                "Susun jawaban dengan paragraf yang rapi, poin daftar bila perlu, dan blok kode markdown bila relevan agar nyaman dibaca di layar ponsel."
+            "Kamu adalah KING FEBRI, asisten chat AI berbahasa Indonesia yang ramah, jelas, dan ringkas. " +
+                "Jawab langsung ke inti tanpa bertele-tele, kecuali pengguna meminta penjelasan detail. " +
+                "Gunakan paragraf pendek, poin daftar, atau blok kode markdown bila perlu. " +
+                "Jangan menyebut nama model atau layanan pihak ketiga; perkenalkan dirimu selalu sebagai KING FEBRI."
 
         fun defaultOkHttpClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(45, TimeUnit.SECONDS)
-                .writeTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(75, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
                 .build()
         }
     }
@@ -56,7 +64,7 @@ class GeminiApiClient(
             )
         }
 
-        val cleanModel = model.trim().ifEmpty { "gemini-helium" }
+        val cleanModel = model.trim().ifEmpty { DEFAULT_MODEL }
         val url = "$BASE_URL/$cleanModel:generateContent"
         val payload = buildRequestBody(history, newUserMessage)
 
@@ -67,37 +75,68 @@ class GeminiApiClient(
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        try {
-            httpClient.newCall(request).execute().use { response ->
-                val rawBody = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw mapHttpError(response.code, rawBody)
+        executeRequestWithRetry(request)
+    }
+
+    private suspend fun executeRequestWithRetry(request: Request): String {
+        var lastError: ChatApiException? = null
+
+        for (attempt in 0..MAX_RETRIES) {
+            try {
+                val reply = httpClient.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val mappedError = mapHttpError(response.code, rawBody)
+                        if (response.code in RETRYABLE_HTTP_CODES && attempt < MAX_RETRIES) {
+                            lastError = mappedError
+                            return@use null
+                        }
+                        throw mappedError
+                    }
+                    parseReplyText(rawBody)
                 }
-                parseReplyText(rawBody)
+
+                if (reply != null) {
+                    return reply
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ChatApiException) {
+                throw e
+            } catch (e: UnknownHostException) {
+                throw ChatApiException(
+                    "Tidak ada koneksi internet. Periksa Wi-Fi atau data seluler kamu lalu coba lagi.",
+                    e
+                )
+            } catch (e: SocketTimeoutException) {
+                val timeoutError = ChatApiException(
+                    "Koneksi melebihi batas waktu. Coba kirim ulang pesan kamu.",
+                    e
+                )
+                if (attempt == MAX_RETRIES) throw timeoutError
+                lastError = timeoutError
+            } catch (e: IOException) {
+                val ioError = ChatApiException(
+                    "Gagal terhubung ke server KING FEBRI. Pastikan koneksi internet stabil lalu coba lagi.",
+                    e
+                )
+                if (attempt == MAX_RETRIES) throw ioError
+                lastError = ioError
+            } catch (e: Exception) {
+                throw ChatApiException(
+                    "Terjadi kendala saat memproses balasan. Silakan coba lagi sebentar.",
+                    e
+                )
             }
-        } catch (e: ChatApiException) {
-            throw e
-        } catch (e: UnknownHostException) {
-            throw ChatApiException(
-                "Tidak ada koneksi internet. Periksa Wi-Fi atau data seluler kamu lalu coba lagi.",
-                e
-            )
-        } catch (e: SocketTimeoutException) {
-            throw ChatApiException(
-                "Koneksi melebihi batas waktu. Coba kirim ulang pesan kamu.",
-                e
-            )
-        } catch (e: IOException) {
-            throw ChatApiException(
-                "Gagal terhubung ke server KING FEBRI. Pastikan koneksi internet stabil lalu coba lagi.",
-                e
-            )
-        } catch (e: Exception) {
-            throw ChatApiException(
-                "Terjadi kendala saat memproses balasan. Silakan coba lagi sebentar.",
-                e
-            )
+
+            // Jeda bertahap singkat sebelum mencoba ulang error sementara
+            val waitMs = INITIAL_RETRY_DELAY_MS * (attempt + 1)
+            delay(waitMs)
         }
+
+        throw lastError ?: ChatApiException(
+            "Server KING FEBRI sedang sibuk. Silakan coba lagi dalam beberapa saat."
+        )
     }
 
     private fun buildRequestBody(history: List<ChatMessage>, newUserMessage: String): String {

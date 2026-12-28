@@ -22,11 +22,11 @@ val rawApiKey = localProperties.getProperty("GEMINI_API_KEY")
     ?: ""
 val rawModel = localProperties.getProperty("GEMINI_MODEL")
     ?: System.getenv("GEMINI_MODEL")
-    ?: "gemini-helium"
+    ?: "gemini-3.5-flash-lite"
 
 val geminiApiKey = escapeBuildConfigString(rawApiKey.trim())
 val geminiModel = escapeBuildConfigString(
-    rawModel.trim().ifEmpty { "gemini-helium" }
+    rawModel.trim().ifEmpty { "gemini-3.5-flash-lite" }
 )
 
 android {

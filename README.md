@@ -52,6 +52,6 @@ Aplikasi chat asisten AI Android berbasis **Kotlin, Jetpack Compose, dan Materia
 2. Di repository GitHub, buka **Settings → Secrets and variables → Actions → New repository secret**, lalu tambahkan:
    - **Name**: `GEMINI_API_KEY`
    - **Secret**: isi API key Anda
-   - *(Opsional)* **Name**: `GEMINI_MODEL` (default: `gemini-helium`)
+   - *(Opsional)* **Name**: `GEMINI_MODEL` (default: `gemini-3.5-flash-lite`)
 3. Buka tab **Actions** → pilih workflow **Build Android APK** (jalan otomatis saat push, atau klik **Run workflow**).
 4. Setelah build selesai (centang hijau), buka hasil run tersebut dan unduh file **`app-debug.apk`** pada bagian **Artifacts → `KING-FEBRI-debug-apk`**.

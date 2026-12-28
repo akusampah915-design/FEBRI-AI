@@ -1,9 +1,12 @@
 package com.kingfebri.febriai.data.local
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Base64
 import com.kingfebri.febriai.data.model.ChatAttachment
@@ -11,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.InputStream
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
@@ -22,11 +28,17 @@ class AttachmentProcessor(private val context: Context) {
         private const val ATTACHMENTS_DIR = "attachments"
         private const val MAX_IMAGE_DIMENSION_PX = 1280
         private const val TARGET_MAX_IMAGE_BYTES = 450 * 1024 // ~450 KB
+        private const val MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024L // 20 MB sebelum kompresi
         private const val INITIAL_JPEG_QUALITY = 82
-        private const val MIN_JPEG_QUALITY = 42
+        private const val MIN_JPEG_QUALITY = 40
         private const val JPEG_QUALITY_STEP = 10
         private const val MAX_DOCUMENT_BYTES = 4 * 1024 * 1024L // 4 MB
         private const val MAX_TEXT_CHARS = 60_000
+
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+        private val TEXT_EXTENSIONS = setOf(
+            "txt", "md", "csv", "json", "xml", "kt", "java", "py", "js", "ts", "html", "css", "log"
+        )
 
         fun formatFileSize(bytes: Long): String {
             return when {
@@ -60,17 +72,57 @@ class AttachmentProcessor(private val context: Context) {
     }
 
     suspend fun processUri(uri: Uri): Result<ChatAttachment> = withContext(Dispatchers.IO) {
-        runCatching {
-            val resolver = context.contentResolver
+        try {
+            // Simpan izin baca bila provider mendukung (mis. OpenDocument)
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Wajar untuk URI sementara dari pemilih foto/galeri
+            }
+
             val displayName = resolveDisplayName(uri)
             val mimeType = resolveMimeType(uri, displayName)
-            val isImage = mimeType.startsWith("image/")
+            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val isImage = mimeType.startsWith("image/", ignoreCase = true) || ext in IMAGE_EXTENSIONS
 
-            if (isImage) {
-                processImage(uri, displayName)
+            val attachment = if (isImage) {
+                processImage(uri, displayName, mimeType)
             } else {
                 processDocument(uri, displayName, mimeType)
             }
+            Result.success(attachment)
+        } catch (e: SecurityException) {
+            Result.failure(
+                IllegalStateException(
+                    "Izin akses file ditolak atau sudah kedaluwarsa. Pilih ulang foto/file dari perangkat.",
+                    e
+                )
+            )
+        } catch (e: FileNotFoundException) {
+            Result.failure(
+                IllegalStateException(
+                    "File tidak ditemukan atau belum terunduh di perangkat. Pastikan file tersedia lalu coba lagi.",
+                    e
+                )
+            )
+        } catch (e: OutOfMemoryError) {
+            Result.failure(
+                IllegalStateException(
+                    "Ukuran gambar terlalu besar untuk diproses. Coba pilih gambar yang lebih kecil.",
+                    e
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(
+                IllegalStateException(
+                    e.message?.takeIf { it.isNotBlank() }
+                        ?: "Gagal membuka lampiran. Coba pilih foto atau file lain.",
+                    e
+                )
+            )
         }
     }
 
@@ -93,39 +145,39 @@ class AttachmentProcessor(private val context: Context) {
         }
     }
 
-    private fun processImage(uri: Uri, displayName: String): ChatAttachment {
-        val resolver = context.contentResolver
-
-        // Baca dimensi terlebih dahulu agar hemat memori pada foto resolusi tinggi
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
+    /**
+     * Membaca stream URI satu kali ke memori agar aman dari kehilangan izin URI sementara
+     * atau provider yang menolak openInputStream() lebih dari sekali.
+     */
+    private fun processImage(uri: Uri, displayName: String, originalMimeType: String): ChatAttachment {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            readBytesWithLimit(
+                input = input,
+                maxBytes = MAX_RAW_IMAGE_BYTES,
+                limitMessage = "Ukuran foto terlalu besar (maksimal 20 MB sebelum kompresi)."
+            )
         } ?: throw IllegalStateException("Tidak dapat membuka gambar yang dipilih.")
 
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IllegalStateException("Format gambar tidak didukung atau file rusak.")
+        if (rawBytes.isEmpty()) {
+            throw IllegalStateException("File gambar kosong atau belum selesai diunduh.")
         }
 
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(
-                width = bounds.outWidth,
-                height = bounds.outHeight,
-                maxDimension = MAX_IMAGE_DIMENSION_PX
+        val bitmap = decodeBitmapSafely(rawBytes)
+            ?: throw IllegalStateException(
+                "Format gambar ($originalMimeType) tidak dapat dibaca. Coba pilih foto JPG, PNG, atau WebP."
             )
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
 
-        val sampledBitmap = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: throw IllegalStateException("Gagal membaca gambar yang dipilih.")
-
-        val resizedBitmap = scaleDownIfNeeded(sampledBitmap, MAX_IMAGE_DIMENSION_PX)
-        if (resizedBitmap !== sampledBitmap) {
-            sampledBitmap.recycle()
+        val resizedBitmap = scaleDownIfNeeded(bitmap, MAX_IMAGE_DIMENSION_PX)
+        if (resizedBitmap !== bitmap) {
+            bitmap.recycle()
         }
 
         val compressedBytes = compressToJpeg(resizedBitmap)
         resizedBitmap.recycle()
+
+        if (compressedBytes.isEmpty()) {
+            throw IllegalStateException("Gagal mengompres gambar yang dipilih.")
+        }
 
         val id = UUID.randomUUID().toString()
         val previewDir = File(context.filesDir, ATTACHMENTS_DIR).apply { mkdirs() }
@@ -144,8 +196,53 @@ class AttachmentProcessor(private val context: Context) {
         )
     }
 
+    private fun decodeBitmapSafely(rawBytes: ByteArray): Bitmap? {
+        // Jalur utama: BitmapFactory dari ByteArray dengan downsampling hemat memori
+        val fromFactory = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = calculateInSampleSize(
+                        width = bounds.outWidth,
+                        height = bounds.outHeight,
+                        maxDimension = MAX_IMAGE_DIMENSION_PX
+                    )
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, options)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        if (fromFactory != null) return fromFactory
+
+        // Fallback Android 9+ (API 28+) untuk HEIC/HEIF/AVIF & rotasi EXIF otomatis
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return try {
+                val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val largest = max(info.size.width, info.size.height)
+                    if (largest > MAX_IMAGE_DIMENSION_PX) {
+                        val ratio = MAX_IMAGE_DIMENSION_PX.toFloat() / largest.toFloat()
+                        val targetW = (info.size.width * ratio).roundToInt().coerceAtLeast(1)
+                        val targetH = (info.size.height * ratio).roundToInt().coerceAtLeast(1)
+                        decoder.setTargetSize(targetW, targetH)
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        return null
+    }
+
     private fun processDocument(uri: Uri, displayName: String, mimeType: String): ChatAttachment {
-        val resolver = context.contentResolver
         val reportedSize = resolveFileSize(uri)
         if (reportedSize != null && reportedSize > MAX_DOCUMENT_BYTES) {
             throw IllegalStateException(
@@ -153,8 +250,12 @@ class AttachmentProcessor(private val context: Context) {
             )
         }
 
-        val bytes = resolver.openInputStream(uri)?.use { input ->
-            readBytesWithLimit(input, MAX_DOCUMENT_BYTES)
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            readBytesWithLimit(
+                input = input,
+                maxBytes = MAX_DOCUMENT_BYTES,
+                limitMessage = "Ukuran file melebihi batas maksimal 4 MB."
+            )
         } ?: throw IllegalStateException("Tidak dapat membuka file yang dipilih.")
 
         if (bytes.isEmpty()) {
@@ -220,16 +321,20 @@ class AttachmentProcessor(private val context: Context) {
         return Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
     }
 
-    private fun readBytesWithLimit(input: java.io.InputStream, maxBytes: Long): ByteArray {
+    private fun readBytesWithLimit(
+        input: InputStream,
+        maxBytes: Long,
+        limitMessage: String
+    ): ByteArray {
         val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
+        val buffer = ByteArray(16 * 1024)
         var total = 0L
         while (true) {
             val read = input.read(buffer)
             if (read == -1) break
             total += read
             if (total > maxBytes) {
-                throw IllegalStateException("Ukuran file melebihi batas maksimal 4 MB.")
+                throw IllegalStateException(limitMessage)
             }
             output.write(buffer, 0, read)
         }
@@ -237,47 +342,58 @@ class AttachmentProcessor(private val context: Context) {
     }
 
     private fun resolveDisplayName(uri: Uri): String {
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )
-        cursor?.use {
-            if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) {
-                    val name = it.getString(index)?.trim()
-                    if (!name.isNullOrBlank()) return name
+        try {
+            val cursor = context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0 && !it.isNull(index)) {
+                        val name = it.getString(index)?.trim()
+                        if (!name.isNullOrBlank()) return name
+                    }
                 }
             }
+        } catch (_: Exception) {
         }
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "lampiran" } ?: "lampiran"
     }
 
     private fun resolveFileSize(uri: Uri): Long? {
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.SIZE),
-            null,
-            null,
-            null
-        )
-        cursor?.use {
-            if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.SIZE)
-                if (index >= 0 && !it.isNull(index)) {
-                    return it.getLong(index)
+        return try {
+            val cursor = context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val index = it.getColumnIndex(OpenableColumns.SIZE)
+                    if (index >= 0 && !it.isNull(index)) {
+                        return it.getLong(index)
+                    }
                 }
             }
+            null
+        } catch (_: Exception) {
+            null
         }
-        return null
     }
 
     private fun resolveMimeType(uri: Uri, displayName: String): String {
-        val fromResolver = context.contentResolver.getType(uri)?.trim()
-        if (!fromResolver.isNullOrBlank()) return fromResolver
+        val fromResolver = try {
+            context.contentResolver.getType(uri)?.trim()
+        } catch (_: Exception) {
+            null
+        }
+        if (!fromResolver.isNullOrBlank() && fromResolver != "*/*") return fromResolver
 
         val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return when (ext) {
@@ -285,6 +401,9 @@ class AttachmentProcessor(private val context: Context) {
             "png" -> "image/png"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
+            "heic" -> "image/heic"
+            "heif" -> "image/heif"
             "pdf" -> "application/pdf"
             "txt", "md", "log" -> "text/plain"
             "csv" -> "text/csv"
@@ -300,6 +419,6 @@ class AttachmentProcessor(private val context: Context) {
         return lowerMime.startsWith("text/") ||
             lowerMime == "application/json" ||
             lowerMime == "application/xml" ||
-            ext in setOf("txt", "md", "csv", "json", "xml", "kt", "java", "py", "js", "ts", "html", "css", "log")
+            ext in TEXT_EXTENSIONS
     }
 }

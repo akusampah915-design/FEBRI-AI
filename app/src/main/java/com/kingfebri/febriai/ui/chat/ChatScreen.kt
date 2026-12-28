@@ -134,7 +134,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) onAttachmentSelected(uri)
     }
@@ -241,7 +241,7 @@ fun ChatScreen(
                     isLoading = uiState.isLoading,
                     onInputChanged = onInputChanged,
                     onSendClick = onSendClick,
-                    onPickImageClick = { imagePickerLauncher.launch("image/*") },
+                    onPickImageClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
                     onPickDocumentClick = {
                         documentPickerLauncher.launch(
                             arrayOf(

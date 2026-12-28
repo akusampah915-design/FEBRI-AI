@@ -1,5 +1,6 @@
 package com.kingfebri.febriai.data.remote
 
+import android.util.Base64
 import com.kingfebri.febriai.BuildConfig
 import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
@@ -14,6 +15,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -238,11 +240,12 @@ class GeminiApiClient(
         val parts = JSONArray()
 
         if (attachment != null) {
+            val inlineBase64 = resolveInlineBase64(attachment)
             when {
-                !attachment.base64Data.isNullOrBlank() -> {
+                !inlineBase64.isNullOrBlank() -> {
                     val inlineData = JSONObject()
                         .put("mime_type", attachment.mimeType)
-                        .put("data", attachment.base64Data)
+                        .put("data", inlineBase64)
                     parts.put(JSONObject().put("inline_data", inlineData))
                 }
                 !attachment.textContent.isNullOrBlank() -> {
@@ -268,6 +271,21 @@ class GeminiApiClient(
         }
 
         return parts
+    }
+
+    private fun resolveInlineBase64(attachment: ChatAttachment): String? {
+        if (!attachment.base64Data.isNullOrBlank()) return attachment.base64Data
+        val path = attachment.localPath ?: return null
+        return try {
+            val file = File(path)
+            if (file.exists() && file.length() > 0L) {
+                Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun createContentObject(role: String, text: String): JSONObject {

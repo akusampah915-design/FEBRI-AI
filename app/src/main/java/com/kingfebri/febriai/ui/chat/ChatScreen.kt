@@ -3,6 +3,7 @@ package com.kingfebri.febriai.ui.chat
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -98,6 +100,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kingfebri.febriai.R
 import com.kingfebri.febriai.data.local.AttachmentProcessor
 import com.kingfebri.febriai.data.model.ChatAttachment
@@ -264,8 +267,7 @@ fun ChatScreen(
             ) {
                 if (uiState.messages.isEmpty() && !uiState.isLoading) {
                     EmptyHomeState(
-                        prompts = DefaultQuickPrompts,
-                        onPromptClick = onQuickPromptClick
+                        activeSessionId = uiState.activeSessionId
                     )
                 } else {
                     LazyColumn(
@@ -549,95 +551,66 @@ private fun ChatHistoryDrawer(
 
 @Composable
 private fun EmptyHomeState(
-    prompts: List<QuickPrompt>,
-    onPromptClick: (String) -> Unit
+    activeSessionId: String?
 ) {
-    Column(
+    var greeting by remember(activeSessionId) {
+        mutableStateOf(GreetingProvider.pickGreeting())
+    }
+
+    LaunchedEffect(activeSessionId) {
+        while (true) {
+            delay(15_000L)
+            greeting = GreetingProvider.nextGreeting(greeting)
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // Logo & judul KING FEBRI di tengah layar
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             BrandLogoImage(
-                size = 92.dp,
-                cornerRadius = 22.dp,
-                contentDescription = "Logo KING FEBRI"
+                size = 104.dp,
+                cornerRadius = 26.dp,
+                contentDescription = "Ikon KING FEBRI AI"
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = "KING FEBRI",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = "Ada yang bisa saya bantu hari ini?",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        // 4 kartu saran prompt 2x2 di bagian bawah (tepat di atas composer)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            prompts.chunked(2).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { item ->
-                        Surface(
-                            onClick = { onPromptClick(item.prompt) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = item.subtitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
+            AnimatedContent(
+                targetState = greeting.text,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(420)) togetherWith
+                        fadeOut(animationSpec = tween(280))
+                },
+                label = "dynamic_greeting"
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        lineHeight = 24.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 310.dp)
+                )
             }
         }
     }

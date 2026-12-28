@@ -180,6 +180,16 @@
           <code>targetSdk 35</code>).
         </li>
       </ol>
+
+      <h2>Build APK via GitHub Actions</h2>
+      <p>
+        Workflow <code>.github/workflows/build-apk.yml</code> otomatis
+        menjalankan <code>./gradlew assembleDebug</code> saat push ke branch
+        <code>main</code>/<code>master</code> dan mengunggah
+        <code>app-debug.apk</code> di bagian <strong>Artifacts</strong>.
+        Tambahkan secret <code>GEMINI_API_KEY</code> di pengaturan Actions
+        GitHub agar fitur balasan AI langsung aktif di APK hasil build.
+      </p>
     </main>
   </body>
 </html>

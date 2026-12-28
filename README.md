@@ -59,3 +59,14 @@ app/src/main/java/com/kingfebri/febriai/
    ```
    *(Opsional)* override model di balik layar dengan `GEMINI_MODEL=gemini-helium`.
 4. Klik **Sync Project with Gradle Files** lalu jalankan di emulator atau perangkat Android (**minSdk 24**, **targetSdk 35**).
+
+## Build APK Otomatis via GitHub Actions
+
+Repository ini sudah dilengkapi workflow `.github/workflows/build-apk.yml`:
+
+1. Push/upload proyek ini ke repository GitHub Anda (branch `main` atau `master`).
+2. *(Opsional tetapi disarankan agar balasan AI aktif di APK)* Buka **Settings → Secrets and variables → Actions → New repository secret**, lalu tambahkan:
+   - Name: `GEMINI_API_KEY` — Value: API key Anda
+   - *(Opsional)* Name: `GEMINI_MODEL` — Value: `gemini-helium`
+3. Buka tab **Actions** → pilih workflow **Build Android APK** (otomatis jalan saat push, atau klik **Run workflow** secara manual).
+4. Setelah status berubah hijau, buka hasil run tersebut lalu unduh file APK pada bagian **Artifacts → `KING-FEBRI-debug-apk`** (`app-debug.apk`).

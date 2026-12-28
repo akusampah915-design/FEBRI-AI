@@ -17,11 +17,16 @@ fun escapeBuildConfigString(value: String): String {
     return value.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
-val geminiApiKey = escapeBuildConfigString(
-    localProperties.getProperty("GEMINI_API_KEY", "").trim()
-)
+val rawApiKey = localProperties.getProperty("GEMINI_API_KEY")
+    ?: System.getenv("GEMINI_API_KEY")
+    ?: ""
+val rawModel = localProperties.getProperty("GEMINI_MODEL")
+    ?: System.getenv("GEMINI_MODEL")
+    ?: "gemini-helium"
+
+val geminiApiKey = escapeBuildConfigString(rawApiKey.trim())
 val geminiModel = escapeBuildConfigString(
-    localProperties.getProperty("GEMINI_MODEL", "gemini-helium").trim().ifEmpty { "gemini-helium" }
+    rawModel.trim().ifEmpty { "gemini-helium" }
 )
 
 android {

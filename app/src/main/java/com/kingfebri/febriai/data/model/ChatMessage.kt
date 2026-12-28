@@ -34,14 +34,20 @@ data class ChatSession(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-enum class ThemeMode(val label: String) {
-    SYSTEM("Otomatis"),
-    LIGHT("Terang"),
-    DARK("Gelap");
+enum class ThemeMode(
+    val label: String,
+    val subtitle: String,
+    val isNeon: Boolean = false
+) {
+    SYSTEM("Otomatis", "Ikuti pengaturan perangkat", false),
+    LIGHT("Terang", "Putih bersih dan minimalis", false),
+    DARK("Gelap", "Abu arang nyaman di mata", false),
+    NEON_NIGHT("Neon Malam", "Ungu-biru dengan aksen cyan", true),
+    NEON_CYBER("Neon Cyber", "Gelap teal & cyan futuristik", true),
+    NEON_MAGENTA("Neon Magenta", "Pink & ungu elektrik", true);
 
-    fun next(): ThemeMode = when (this) {
-        SYSTEM -> LIGHT
-        LIGHT -> DARK
-        DARK -> SYSTEM
+    fun next(): ThemeMode {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
     }
 }

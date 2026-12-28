@@ -11,6 +11,7 @@ import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
 import com.kingfebri.febriai.data.model.Sender
+import com.kingfebri.febriai.data.model.ThemeMode
 import com.kingfebri.febriai.data.remote.GeminiApiClient
 import com.kingfebri.febriai.data.repository.ChatRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -382,12 +383,15 @@ class ChatViewModel(
         }
     }
 
-    fun cycleThemeMode() {
-        val nextMode = _uiState.value.themeMode.next()
-        _uiState.update { it.copy(themeMode = nextMode) }
+    fun setThemeMode(themeMode: ThemeMode) {
+        _uiState.update { it.copy(themeMode = themeMode) }
         viewModelScope.launch {
-            repository.saveThemeMode(nextMode)
+            repository.saveThemeMode(themeMode)
         }
+    }
+
+    fun cycleThemeMode() {
+        setThemeMode(_uiState.value.themeMode.next())
     }
 
     class Factory(private val context: Context) : ViewModelProvider.Factory {

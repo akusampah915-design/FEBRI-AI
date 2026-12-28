@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
                     onRequestClearHistory = chatViewModel::requestClearHistory,
                     onDismissClearHistoryDialog = chatViewModel::dismissClearHistoryDialog,
                     onConfirmClearHistory = chatViewModel::confirmClearHistory,
-                    onToggleTheme = chatViewModel::cycleThemeMode
+                    onSelectTheme = chatViewModel::setThemeMode
                 )
             }
         }

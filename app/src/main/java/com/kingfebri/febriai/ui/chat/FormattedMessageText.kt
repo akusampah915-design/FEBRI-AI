@@ -1,5 +1,6 @@
 package com.kingfebri.febriai.ui.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kingfebri.febriai.ui.theme.CodeBlockBackground
-import com.kingfebri.febriai.ui.theme.CodeBlockHeader
-import com.kingfebri.febriai.ui.theme.CodeBlockMuted
-import com.kingfebri.febriai.ui.theme.CodeBlockText
+import com.kingfebri.febriai.ui.theme.FebriTheme
 import kotlinx.coroutines.delay
 
 private sealed interface MessageBlock {
@@ -60,17 +58,28 @@ fun FormattedMessageText(
     modifier: Modifier = Modifier
 ) {
     val blocks = remember(rawText) { parseMessageBlocks(rawText) }
-    val inlineCodeBg = MaterialTheme.colorScheme.surfaceVariant
-    val inlineCodeFg = MaterialTheme.colorScheme.onSurface
+    val extras = FebriTheme.extras
+    val inlineCodeBg = if (extras.isDark) {
+        extras.codeBlockHeader.copy(alpha = 0.9f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val inlineCodeFg = if (extras.isNeon) {
+        extras.accent
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val markerColor = if (extras.isNeon) extras.accent else textColor
 
     SelectionContainer(modifier = modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             blocks.forEach { block ->
                 when (block) {
                     is MessageBlock.Heading -> {
                         val style = when (block.level) {
                             1 -> MaterialTheme.typography.titleLarge
-                            else -> MaterialTheme.typography.titleMedium
+                            2 -> MaterialTheme.typography.titleMedium
+                            else -> MaterialTheme.typography.bodyLarge
                         }
                         Text(
                             text = parseInlineMarkdown(block.text, inlineCodeBg, inlineCodeFg),
@@ -99,9 +108,9 @@ fun FormattedMessageText(
                             Text(
                                 text = "•",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = textColor,
+                                color = markerColor,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(16.dp)
+                                modifier = Modifier.width(18.dp)
                             )
                             Text(
                                 text = parseInlineMarkdown(block.text, inlineCodeBg, inlineCodeFg),
@@ -122,9 +131,9 @@ fun FormattedMessageText(
                             Text(
                                 text = "${block.number}.",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = textColor,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.width(24.dp)
+                                color = markerColor,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width(26.dp)
                             )
                             Text(
                                 text = parseInlineMarkdown(block.text, inlineCodeBg, inlineCodeFg),
@@ -153,6 +162,7 @@ private fun CodeBlockCard(
     code: String
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val extras = FebriTheme.extras
     var copied by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -162,26 +172,28 @@ private fun CodeBlockCard(
         }
     }
 
+    val shape = RoundedCornerShape(14.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = CodeBlockBackground,
+        shape = shape,
+        color = extras.codeBlockBackground,
+        border = BorderStroke(1.dp, extras.codeBlockBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(CodeBlockHeader)
-                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    .background(extras.codeBlockHeader)
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = language.ifBlank { "kode" },
                     style = MaterialTheme.typography.labelMedium,
-                    color = CodeBlockMuted,
+                    color = extras.codeBlockMuted,
                     fontFamily = FontFamily.Monospace
                 )
                 TextButton(
@@ -193,21 +205,21 @@ private fun CodeBlockCard(
                     Icon(
                         imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                         contentDescription = if (copied) "Kode disalin" else "Salin kode",
-                        tint = CodeBlockMuted,
+                        tint = if (copied && extras.isNeon) extras.accent else extras.codeBlockMuted,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (copied) "Disalin" else "Salin",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CodeBlockMuted
+                        color = if (copied && extras.isNeon) extras.accent else extras.codeBlockMuted
                     )
                 }
             }
 
             Text(
                 text = code,
-                color = CodeBlockText,
+                color = extras.codeBlockText,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 lineHeight = 20.sp,

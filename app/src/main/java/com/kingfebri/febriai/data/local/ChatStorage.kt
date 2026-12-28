@@ -146,6 +146,16 @@ class ChatStorage(private val context: Context) {
                 .put("sender", message.sender.name)
                 .put("timestamp", message.timestamp)
                 .put("isError", message.isError)
+            message.attachment?.let { att ->
+                val attObj = JSONObject()
+                    .put("id", att.id)
+                    .put("displayName", att.displayName)
+                    .put("mimeType", att.mimeType)
+                    .put("isImage", att.isImage)
+                    .put("sizeBytes", att.sizeBytes)
+                    .put("localPath", att.localPath ?: "")
+                obj.put("attachment", attObj)
+            }
             array.put(obj)
         }
         return array
@@ -160,7 +170,18 @@ class ChatStorage(private val context: Context) {
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val text = obj.optString("text", "")
-            if (text.isBlank()) continue
+            val attObj = obj.optJSONObject("attachment")
+            val attachment = attObj?.let {
+                com.kingfebri.febriai.data.model.ChatAttachment(
+                    id = it.optString("id", UUID.randomUUID().toString()),
+                    displayName = it.optString("displayName", "lampiran"),
+                    mimeType = it.optString("mimeType", "application/octet-stream"),
+                    isImage = it.optBoolean("isImage", false),
+                    sizeBytes = it.optLong("sizeBytes", 0L),
+                    localPath = it.optString("localPath", "").ifBlank { null }
+                )
+            }
+            if (text.isBlank() && attachment == null) continue
             val senderName = obj.optString("sender", Sender.USER.name)
             val sender = Sender.entries.firstOrNull { it.name == senderName } ?: Sender.USER
             result.add(
@@ -169,7 +190,8 @@ class ChatStorage(private val context: Context) {
                     text = text,
                     sender = sender,
                     timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-                    isError = obj.optBoolean("isError", false)
+                    isError = obj.optBoolean("isError", false),
+                    attachment = attachment
                 )
             )
         }

@@ -7,12 +7,24 @@ enum class Sender {
     AI
 }
 
+data class ChatAttachment(
+    val id: String = UUID.randomUUID().toString(),
+    val displayName: String,
+    val mimeType: String,
+    val isImage: Boolean,
+    val sizeBytes: Long,
+    val localPath: String? = null,
+    val base64Data: String? = null,
+    val textContent: String? = null
+)
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
     val sender: Sender,
     val timestamp: Long = System.currentTimeMillis(),
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val attachment: ChatAttachment? = null
 )
 
 data class ChatSession(

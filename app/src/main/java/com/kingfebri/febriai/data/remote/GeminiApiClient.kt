@@ -1,6 +1,7 @@
 package com.kingfebri.febriai.data.remote
 
 import com.kingfebri.febriai.BuildConfig
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.Sender
 import kotlinx.coroutines.CancellationException
@@ -55,7 +56,8 @@ class GeminiApiClient(
 
     suspend fun generateReply(
         history: List<ChatMessage>,
-        newUserMessage: String
+        newUserMessage: String,
+        attachment: ChatAttachment? = null
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty() || cleanKey.equals(PLACEHOLDER_KEY, ignoreCase = true)) {
@@ -66,7 +68,7 @@ class GeminiApiClient(
 
         val cleanModel = model.trim().ifEmpty { DEFAULT_MODEL }
         val url = "$BASE_URL/$cleanModel:generateContent"
-        val payload = buildRequestBody(history, newUserMessage)
+        val payload = buildRequestBody(history, newUserMessage, attachment)
 
         val request = Request.Builder()
             .url(url)
@@ -139,10 +141,27 @@ class GeminiApiClient(
         )
     }
 
-    private fun buildRequestBody(history: List<ChatMessage>, newUserMessage: String): String {
+    private fun buildRequestBody(
+        history: List<ChatMessage>,
+        newUserMessage: String,
+        currentAttachment: ChatAttachment?
+    ): String {
         val recentMessages = history
-            .filter { !it.isError && it.text.isNotBlank() }
+            .filter { !it.isError && (it.text.isNotBlank() || it.attachment != null) }
             .takeLast(MAX_HISTORY_MESSAGES)
+
+        // Pisahkan giliran terakhir dari riwayat jika sudah berisi pesan pengguna yang sama
+        val lastMessage = recentMessages.lastOrNull()
+        val historyWithoutCurrent = if (
+            lastMessage != null &&
+            lastMessage.sender == Sender.USER &&
+            lastMessage.text == newUserMessage &&
+            (currentAttachment == null || lastMessage.attachment?.id == currentAttachment.id)
+        ) {
+            recentMessages.dropLast(1)
+        } else {
+            recentMessages
+        }
 
         val contents = JSONArray()
         var lastRole: String? = null
@@ -156,30 +175,36 @@ class GeminiApiClient(
             }
         }
 
-        val combinedMessages = buildList {
-            addAll(recentMessages)
-            val lastMessage = recentMessages.lastOrNull()
-            val alreadyIncludesLatest =
-                lastMessage != null && lastMessage.sender == Sender.USER && lastMessage.text == newUserMessage
-            if (!alreadyIncludesLatest) {
-                add(ChatMessage(text = newUserMessage, sender = Sender.USER))
-            }
-        }
-
-        combinedMessages.forEach { message ->
+        historyWithoutCurrent.forEach { message ->
             val role = when (message.sender) {
                 Sender.USER -> "user"
                 Sender.AI -> "model"
             }
+            val formattedText = buildHistoryMessageText(message)
+            if (formattedText.isBlank()) return@forEach
+
             if (role == lastRole) {
-                pendingText.append("\n\n").append(message.text)
+                pendingText.append("\n\n").append(formattedText)
             } else {
                 flushPending()
                 lastRole = role
-                pendingText.append(message.text)
+                pendingText.append(formattedText)
             }
         }
-        flushPending()
+
+        // Lampiran biner/teks selalu dikirim pada giliran pengguna terbaru
+        val currentParts = buildCurrentTurnParts(newUserMessage, currentAttachment)
+        if (lastRole == "user" && currentAttachment == null) {
+            pendingText.append("\n\n").append(newUserMessage)
+            flushPending()
+        } else {
+            flushPending()
+            contents.put(
+                JSONObject()
+                    .put("role", "user")
+                    .put("parts", currentParts)
+            )
+        }
 
         val root = JSONObject()
             .put(
@@ -192,6 +217,57 @@ class GeminiApiClient(
             .put("contents", contents)
 
         return root.toString()
+    }
+
+    private fun buildHistoryMessageText(message: ChatMessage): String {
+        val att = message.attachment
+        return when {
+            att != null && message.text.isNotBlank() ->
+                "[Lampiran: ${att.displayName}]\n${message.text}"
+            att != null ->
+                "[Lampiran: ${att.displayName}]"
+            else ->
+                message.text
+        }
+    }
+
+    private fun buildCurrentTurnParts(
+        userText: String,
+        attachment: ChatAttachment?
+    ): JSONArray {
+        val parts = JSONArray()
+
+        if (attachment != null) {
+            when {
+                !attachment.base64Data.isNullOrBlank() -> {
+                    val inlineData = JSONObject()
+                        .put("mime_type", attachment.mimeType)
+                        .put("data", attachment.base64Data)
+                    parts.put(JSONObject().put("inline_data", inlineData))
+                }
+                !attachment.textContent.isNullOrBlank() -> {
+                    parts.put(
+                        JSONObject().put(
+                            "text",
+                            "Isi file \"${attachment.displayName}\":\n${attachment.textContent}"
+                        )
+                    )
+                }
+            }
+        }
+
+        val effectivePrompt = when {
+            userText.isNotBlank() -> userText
+            attachment?.isImage == true -> "Tolong jelaskan isi gambar ini dengan jelas dan ringkas."
+            attachment != null -> "Tolong rangkum dan jelaskan poin utama dari file ini."
+            else -> ""
+        }
+
+        if (effectivePrompt.isNotBlank()) {
+            parts.put(JSONObject().put("text", effectivePrompt))
+        }
+
+        return parts
     }
 
     private fun createContentObject(role: String, text: String): JSONObject {
@@ -256,6 +332,10 @@ class GeminiApiClient(
 
             statusCode == 404 -> ChatApiException(
                 "Layanan model yang dikonfigurasi tidak ditemukan. Periksa pengaturan di local.properties."
+            )
+
+            statusCode == 413 -> ChatApiException(
+                "Ukuran lampiran terlalu besar untuk dikirim. Coba pilih foto atau file yang lebih kecil."
             )
 
             statusCode == 429 -> ChatApiException(

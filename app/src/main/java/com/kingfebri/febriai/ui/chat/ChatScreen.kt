@@ -1,5 +1,8 @@
 package com.kingfebri.febriai.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -38,18 +41,26 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.painterResource
@@ -87,12 +99,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kingfebri.febriai.R
+import com.kingfebri.febriai.data.local.AttachmentProcessor
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
 import com.kingfebri.febriai.data.model.Sender
 import com.kingfebri.febriai.data.model.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +116,9 @@ fun ChatScreen(
     uiState: ChatUiState,
     onInputChanged: (String) -> Unit,
     onSendClick: () -> Unit,
+    onAttachmentSelected: (Uri) -> Unit,
+    onRemoveAttachment: () -> Unit,
+    onDismissAttachmentError: () -> Unit,
     onQuickPromptClick: (String) -> Unit,
     onRetryClick: () -> Unit,
     onNewChatClick: () -> Unit,
@@ -113,6 +132,18 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) onAttachmentSelected(uri)
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onAttachmentSelected(uri)
+    }
 
     LaunchedEffect(uiState.messages.size, uiState.isLoading, uiState.activeSessionId) {
         val totalItems = uiState.messages.size + if (uiState.isLoading) 1 else 0
@@ -203,10 +234,26 @@ fun ChatScreen(
             bottomBar = {
                 ChatComposerBar(
                     inputText = uiState.inputText,
+                    pendingAttachment = uiState.pendingAttachment,
+                    isProcessingAttachment = uiState.isProcessingAttachment,
+                    attachmentError = uiState.attachmentError,
                     canSend = uiState.canSend,
                     isLoading = uiState.isLoading,
                     onInputChanged = onInputChanged,
-                    onSendClick = onSendClick
+                    onSendClick = onSendClick,
+                    onPickImageClick = { imagePickerLauncher.launch("image/*") },
+                    onPickDocumentClick = {
+                        documentPickerLauncher.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "text/*",
+                                "application/json",
+                                "application/xml"
+                            )
+                        )
+                    },
+                    onRemoveAttachment = onRemoveAttachment,
+                    onDismissAttachmentError = onDismissAttachmentError
                 )
             }
         ) { innerPadding ->
@@ -238,7 +285,7 @@ fun ChatScreen(
                                     message = message,
                                     showRetry = message.isError &&
                                         uiState.messages.lastOrNull()?.id == message.id &&
-                                        uiState.lastFailedPrompt != null &&
+                                        (uiState.lastFailedPrompt != null || uiState.lastFailedAttachment != null) &&
                                         !uiState.isLoading,
                                     onRetryClick = onRetryClick
                                 )
@@ -598,6 +645,7 @@ private fun EmptyHomeState(
 
 @Composable
 private fun UserMessageBubble(message: ChatMessage) {
+    val attachment = message.attachment
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterEnd
@@ -608,14 +656,100 @@ private fun UserMessageBubble(message: ChatMessage) {
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
-            )
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (attachment?.isImage == true && message.text.isBlank()) 8.dp else 14.dp,
+                    vertical = if (attachment?.isImage == true && message.text.isBlank()) 8.dp else 11.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (attachment != null) {
+                    SentAttachmentView(attachment = attachment)
+                }
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SentAttachmentView(attachment: ChatAttachment) {
+    var previewBitmap by remember(attachment.id, attachment.localPath) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+
+    LaunchedEffect(attachment.id, attachment.localPath) {
+        if (attachment.isImage) {
+            previewBitmap = withContext(Dispatchers.IO) {
+                AttachmentProcessor.loadBitmapFromAttachment(attachment)
+            }
+        }
+    }
+
+    if (attachment.isImage && previewBitmap != null) {
+        Image(
+            bitmap = previewBitmap!!.asImageBitmap(),
+            contentDescription = attachment.displayName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .height(170.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(
+                    width = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(14.dp)
+                )
+        )
+    } else {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = attachmentIconFor(attachment),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.widthIn(max = 190.dp)) {
+                    Text(
+                        text = attachment.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = AttachmentProcessor.formatFileSize(attachment.sizeBytes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun attachmentIconFor(attachment: ChatAttachment) = when {
+    attachment.isImage -> Icons.Rounded.Image
+    attachment.mimeType.equals("application/pdf", ignoreCase = true) ||
+        attachment.displayName.endsWith(".pdf", ignoreCase = true) -> Icons.Rounded.PictureAsPdf
+    else -> Icons.Rounded.Description
 }
 
 @Composable
@@ -822,11 +956,20 @@ private fun BrandLogoImage(
 @Composable
 private fun ChatComposerBar(
     inputText: String,
+    pendingAttachment: ChatAttachment?,
+    isProcessingAttachment: Boolean,
+    attachmentError: String?,
     canSend: Boolean,
     isLoading: Boolean,
     onInputChanged: (String) -> Unit,
-    onSendClick: () -> Unit
+    onSendClick: () -> Unit,
+    onPickImageClick: () -> Unit,
+    onPickDocumentClick: () -> Unit,
+    onRemoveAttachment: () -> Unit,
+    onDismissAttachmentError: () -> Unit
 ) {
+    var showAttachMenu by remember { mutableStateOf(false) }
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier
@@ -834,11 +977,85 @@ private fun ChatComposerBar(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            AnimatedVisibility(visible = attachmentError != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = attachmentError.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissAttachmentError,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Tutup pesan error",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = isProcessingAttachment) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Menyiapkan lampiran...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = pendingAttachment != null) {
+                if (pendingAttachment != null) {
+                    PendingAttachmentPreview(
+                        attachment = pendingAttachment,
+                        onRemoveClick = onRemoveAttachment
+                    )
+                }
+            }
+
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -851,10 +1068,57 @@ private fun ChatComposerBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Box {
+                        IconButton(
+                            onClick = { showAttachMenu = true },
+                            enabled = !isLoading && !isProcessingAttachment,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AttachFile,
+                                contentDescription = "Lampirkan foto atau file",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showAttachMenu,
+                            onDismissRequest = { showAttachMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Foto / Gambar") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Image,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showAttachMenu = false
+                                    onPickImageClick()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("File / Dokumen (PDF, teks)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showAttachMenu = false
+                                    onPickDocumentClick()
+                                }
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -863,7 +1127,11 @@ private fun ChatComposerBar(
                     ) {
                         if (inputText.isEmpty()) {
                             Text(
-                                text = "Tanya KING FEBRI...",
+                                text = if (pendingAttachment != null) {
+                                    "Tambahkan pesan (opsional)..."
+                                } else {
+                                    "Tanya KING FEBRI..."
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -908,6 +1176,99 @@ private fun ChatComposerBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingAttachmentPreview(
+    attachment: ChatAttachment,
+    onRemoveClick: () -> Unit
+) {
+    var previewBitmap by remember(attachment.id, attachment.localPath) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+
+    LaunchedEffect(attachment.id, attachment.localPath) {
+        if (attachment.isImage) {
+            previewBitmap = withContext(Dispatchers.IO) {
+                AttachmentProcessor.loadBitmapFromAttachment(attachment)
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (attachment.isImage && previewBitmap != null) {
+                Image(
+                    bitmap = previewBitmap!!.asImageBitmap(),
+                    contentDescription = attachment.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(
+                            width = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = attachmentIconFor(attachment),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = attachment.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = AttachmentProcessor.formatFileSize(attachment.sizeBytes) +
+                        if (attachment.isImage) " • Terkompresi" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            IconButton(
+                onClick = onRemoveClick,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus lampiran",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

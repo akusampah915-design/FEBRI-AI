@@ -1,6 +1,7 @@
 package com.kingfebri.febriai.data.repository
 
 import com.kingfebri.febriai.data.local.ChatStorage
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
 import com.kingfebri.febriai.data.model.ThemeMode
@@ -29,10 +30,15 @@ class ChatRepository(
 
     suspend fun sendMessage(
         history: List<ChatMessage>,
-        newUserMessage: String
+        newUserMessage: String,
+        attachment: ChatAttachment? = null
     ): Result<String> {
         return runCatching {
-            apiClient.generateReply(history = history, newUserMessage = newUserMessage)
+            apiClient.generateReply(
+                history = history,
+                newUserMessage = newUserMessage,
+                attachment = attachment
+            )
         }
     }
 }

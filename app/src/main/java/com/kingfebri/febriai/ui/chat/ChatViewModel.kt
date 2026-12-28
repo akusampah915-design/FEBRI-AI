@@ -1,10 +1,13 @@
 package com.kingfebri.febriai.ui.chat
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.kingfebri.febriai.data.local.AttachmentProcessor
 import com.kingfebri.febriai.data.local.ChatStorage
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
 import com.kingfebri.febriai.data.model.Sender
@@ -18,7 +21,8 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 class ChatViewModel(
-    private val repository: ChatRepository
+    private val repository: ChatRepository,
+    private val attachmentProcessor: AttachmentProcessor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -55,50 +59,128 @@ class ChatViewModel(
         _uiState.update { it.copy(inputText = newText) }
     }
 
+    fun onAttachmentSelected(uri: Uri) {
+        if (_uiState.value.isProcessingAttachment) return
+
+        // Bersihkan preview lampiran lama jika pengguna menggantinya sebelum mengirim
+        val previousPath = _uiState.value.pendingAttachment?.localPath
+        _uiState.update {
+            it.copy(
+                isProcessingAttachment = true,
+                attachmentError = null
+            )
+        }
+
+        viewModelScope.launch {
+            val result = attachmentProcessor.processUri(uri)
+            result.fold(
+                onSuccess = { attachment ->
+                    if (!previousPath.isNullOrBlank()) {
+                        attachmentProcessor.deleteLocalFile(previousPath)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            pendingAttachment = attachment,
+                            isProcessingAttachment = false,
+                            attachmentError = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isProcessingAttachment = false,
+                            attachmentError = error.message
+                                ?: "Gagal membaca lampiran. Coba pilih file lain."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun removePendingAttachment() {
+        val path = _uiState.value.pendingAttachment?.localPath
+        _uiState.update {
+            it.copy(
+                pendingAttachment = null,
+                attachmentError = null
+            )
+        }
+        if (!path.isNullOrBlank()) {
+            attachmentProcessor.deleteLocalFile(path)
+        }
+    }
+
+    fun dismissAttachmentError() {
+        _uiState.update { it.copy(attachmentError = null) }
+    }
+
     fun onQuickPromptSelected(prompt: String) {
-        sendMessage(prompt)
+        sendMessage(rawText = prompt, attachment = null)
     }
 
     fun sendCurrentMessage() {
-        sendMessage(_uiState.value.inputText)
+        val state = _uiState.value
+        sendMessage(rawText = state.inputText, attachment = state.pendingAttachment)
     }
 
     fun startNewChat() {
         if (_uiState.value.isLoading) return
+        val pendingPath = _uiState.value.pendingAttachment?.localPath
         _uiState.update {
             it.copy(
                 activeSessionId = null,
                 messages = emptyList(),
                 inputText = "",
-                lastFailedPrompt = null
+                pendingAttachment = null,
+                attachmentError = null,
+                lastFailedPrompt = null,
+                lastFailedAttachment = null
             )
+        }
+        if (!pendingPath.isNullOrBlank()) {
+            attachmentProcessor.deleteLocalFile(pendingPath)
         }
     }
 
     fun selectSession(sessionId: String) {
         if (_uiState.value.isLoading) return
         val session = _uiState.value.sessions.firstOrNull { it.id == sessionId } ?: return
+        val pendingPath = _uiState.value.pendingAttachment?.localPath
         _uiState.update {
             it.copy(
                 activeSessionId = session.id,
                 messages = session.messages,
                 inputText = "",
-                lastFailedPrompt = null
+                pendingAttachment = null,
+                attachmentError = null,
+                lastFailedPrompt = null,
+                lastFailedAttachment = null
             )
+        }
+        if (!pendingPath.isNullOrBlank()) {
+            attachmentProcessor.deleteLocalFile(pendingPath)
         }
     }
 
     fun deleteSession(sessionId: String) {
         val currentState = _uiState.value
+        val removedSession = currentState.sessions.firstOrNull { it.id == sessionId }
         val updatedSessions = currentState.sessions.filterNot { it.id == sessionId }
         val deletedActive = currentState.activeSessionId == sessionId
+
+        removedSession?.messages?.forEach { msg ->
+            attachmentProcessor.deleteLocalFile(msg.attachment?.localPath)
+        }
 
         _uiState.update { state ->
             state.copy(
                 sessions = updatedSessions,
                 activeSessionId = if (deletedActive) null else state.activeSessionId,
                 messages = if (deletedActive) emptyList() else state.messages,
-                lastFailedPrompt = if (deletedActive) null else state.lastFailedPrompt
+                lastFailedPrompt = if (deletedActive) null else state.lastFailedPrompt,
+                lastFailedAttachment = if (deletedActive) null else state.lastFailedAttachment
             )
         }
 
@@ -109,7 +191,9 @@ class ChatViewModel(
 
     fun retryLastFailedMessage() {
         val state = _uiState.value
-        val failedPrompt = state.lastFailedPrompt ?: return
+        val failedPrompt = state.lastFailedPrompt
+        val failedAttachment = state.lastFailedAttachment
+        if (failedPrompt == null && failedAttachment == null) return
         val sessionId = state.activeSessionId ?: return
         if (state.isLoading) return
 
@@ -124,7 +208,8 @@ class ChatViewModel(
             it.copy(
                 sessions = updatedSessions,
                 messages = cleanedMessages,
-                lastFailedPrompt = null
+                lastFailedPrompt = null,
+                lastFailedAttachment = null
             )
         }
 
@@ -132,18 +217,24 @@ class ChatViewModel(
             repository.saveSessions(updatedSessions)
         }
 
-        requestAiReply(sessionId = sessionId, history = cleanedMessages, prompt = failedPrompt)
+        requestAiReply(
+            sessionId = sessionId,
+            history = cleanedMessages,
+            prompt = failedPrompt.orEmpty(),
+            attachment = failedAttachment
+        )
     }
 
-    private fun sendMessage(rawText: String) {
+    private fun sendMessage(rawText: String, attachment: ChatAttachment?) {
         val text = rawText.trim()
         val currentState = _uiState.value
-        if (text.isEmpty() || currentState.isLoading) return
+        if ((text.isEmpty() && attachment == null) || currentState.isLoading || currentState.isProcessingAttachment) return
 
         val sessionId = currentState.activeSessionId ?: UUID.randomUUID().toString()
         val userMessage = ChatMessage(
             text = text,
-            sender = Sender.USER
+            sender = Sender.USER,
+            attachment = attachment
         )
         val updatedMessages = currentState.messages + userMessage
         val updatedSessions = upsertSession(
@@ -158,8 +249,11 @@ class ChatViewModel(
                 activeSessionId = sessionId,
                 messages = updatedMessages,
                 inputText = "",
+                pendingAttachment = null,
+                attachmentError = null,
                 isLoading = true,
-                lastFailedPrompt = null
+                lastFailedPrompt = null,
+                lastFailedAttachment = null
             )
         }
 
@@ -167,18 +261,28 @@ class ChatViewModel(
             repository.saveSessions(updatedSessions)
         }
 
-        requestAiReply(sessionId = sessionId, history = updatedMessages, prompt = text)
+        requestAiReply(
+            sessionId = sessionId,
+            history = updatedMessages,
+            prompt = text,
+            attachment = attachment
+        )
     }
 
     private fun requestAiReply(
         sessionId: String,
         history: List<ChatMessage>,
-        prompt: String
+        prompt: String,
+        attachment: ChatAttachment?
     ) {
         _uiState.update { it.copy(isLoading = true) }
 
         viewModelScope.launch {
-            val result = repository.sendMessage(history = history, newUserMessage = prompt)
+            val result = repository.sendMessage(
+                history = history,
+                newUserMessage = prompt,
+                attachment = attachment
+            )
             val replyMessage = result.fold(
                 onSuccess = { replyText ->
                     ChatMessage(
@@ -212,7 +316,8 @@ class ChatViewModel(
                     sessions = updatedSessions,
                     messages = if (isStillSameSession) newMessages else it.messages,
                     isLoading = false,
-                    lastFailedPrompt = if (isStillSameSession && replyMessage.isError) prompt else null
+                    lastFailedPrompt = if (isStillSameSession && replyMessage.isError) prompt else null,
+                    lastFailedAttachment = if (isStillSameSession && replyMessage.isError) attachment else null
                 )
             }
             repository.saveSessions(updatedSessions)
@@ -225,14 +330,17 @@ class ChatViewModel(
         messages: List<ChatMessage>
     ): List<ChatSession> {
         val existing = sessions.firstOrNull { it.id == sessionId }
+        val firstUserMessage = messages.firstOrNull { it.sender == Sender.USER }
+        val derivedTitle = when {
+            !firstUserMessage?.text.isNullOrBlank() ->
+                firstUserMessage!!.text.trim().replace("\n", " ").take(42)
+            firstUserMessage?.attachment != null ->
+                firstUserMessage.attachment.displayName.take(42)
+            else -> "Obrolan baru"
+        }
+
         val title = existing?.title?.takeIf { it.isNotBlank() && it != "Obrolan baru" }
-            ?: messages.firstOrNull { it.sender == Sender.USER }
-                ?.text
-                ?.trim()
-                ?.replace("\n", " ")
-                ?.take(42)
-                ?.ifBlank { "Obrolan baru" }
-            ?: "Obrolan baru"
+            ?: derivedTitle.ifBlank { "Obrolan baru" }
 
         val updatedSession = ChatSession(
             id = sessionId,
@@ -254,15 +362,19 @@ class ChatViewModel(
     }
 
     fun confirmClearHistory() {
+        attachmentProcessor.clearAllAttachmentFiles()
         _uiState.update {
             it.copy(
                 sessions = emptyList(),
                 activeSessionId = null,
                 messages = emptyList(),
                 inputText = "",
+                pendingAttachment = null,
+                attachmentError = null,
                 isLoading = false,
                 showClearHistoryDialog = false,
-                lastFailedPrompt = null
+                lastFailedPrompt = null,
+                lastFailedAttachment = null
             )
         }
         viewModelScope.launch {
@@ -286,7 +398,8 @@ class ChatViewModel(
                 apiClient = GeminiApiClient(),
                 storage = ChatStorage(appContext)
             )
-            return ChatViewModel(repository) as T
+            val processor = AttachmentProcessor(appContext)
+            return ChatViewModel(repository, processor) as T
         }
     }
 }

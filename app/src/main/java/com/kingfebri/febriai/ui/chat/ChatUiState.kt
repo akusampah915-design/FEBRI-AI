@@ -1,5 +1,6 @@
 package com.kingfebri.febriai.ui.chat
 
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
 import com.kingfebri.febriai.data.model.ThemeMode
@@ -15,13 +16,19 @@ data class ChatUiState(
     val activeSessionId: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val inputText: String = "",
+    val pendingAttachment: ChatAttachment? = null,
+    val isProcessingAttachment: Boolean = false,
+    val attachmentError: String? = null,
     val isLoading: Boolean = false,
     val showClearHistoryDialog: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val lastFailedPrompt: String? = null
+    val lastFailedPrompt: String? = null,
+    val lastFailedAttachment: ChatAttachment? = null
 ) {
     val canSend: Boolean
-        get() = inputText.isNotBlank() && !isLoading
+        get() = (inputText.isNotBlank() || pendingAttachment != null) &&
+            !isLoading &&
+            !isProcessingAttachment
 }
 
 val DefaultQuickPrompts = listOf(

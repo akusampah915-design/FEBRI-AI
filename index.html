@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KING FEBRI — Aplikasi Chat AI Android</title>
+    <meta
+      name="description"
+      content="Proyek aplikasi chat AI Android KING FEBRI (com.kingfebri.febriai) berbasis Kotlin, Jetpack Compose, dan Material 3."
+    />
+    <meta property="og:title" content="KING FEBRI — Aplikasi Chat AI Android" />
+    <meta
+      property="og:description"
+      content="Proyek aplikasi chat AI Android KING FEBRI (com.kingfebri.febriai) berbasis Kotlin, Jetpack Compose, dan Material 3."
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        background: #ffffff;
+        color: #0d0d0d;
+        padding: 32px 20px;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #e5e5e5;
+        border-radius: 16px;
+        padding: 32px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #f4f4f4;
+        color: #0d0d0d;
+        font-size: 0.78rem;
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 1.85rem;
+        letter-spacing: -0.03em;
+      }
+      .subtitle {
+        margin: 0 0 22px;
+        color: #666666;
+        font-size: 0.92rem;
+      }
+      h2 {
+        margin: 24px 0 10px;
+        font-size: 1.02rem;
+      }
+      p,
+      li {
+        color: #444444;
+        line-height: 1.6;
+        font-size: 0.95rem;
+      }
+      ol {
+        margin: 0;
+        padding-left: 20px;
+      }
+      pre {
+        margin: 10px 0 0;
+        padding: 14px 16px;
+        background: #f4f4f4;
+        border-radius: 12px;
+        overflow-x: auto;
+        font-size: 0.84rem;
+        line-height: 1.5;
+        color: #0d0d0d;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #171717;
+          color: #ececec;
+        }
+        main {
+          background: #212121;
+          border-color: #333333;
+        }
+        .badge {
+          background: #2f2f2f;
+          color: #ececec;
+        }
+        .subtitle {
+          color: #a1a1a1;
+        }
+        p,
+        li {
+          color: #d4d4d4;
+        }
+        pre {
+          background: #0d0d0d;
+          color: #ededed;
+        }
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 18px;
+      }
+      .logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        object-fit: cover;
+        border: 1px solid #e5e5e5;
+        flex-shrink: 0;
+      }
+      @media (prefers-color-scheme: dark) {
+        .logo {
+          border-color: #333333;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="header">
+        <img
+          src="/assets/aistudio/file_00000000eab092118e81d3c2a2abb1fc_3cd23951.png"
+          alt="Logo KING FEBRI"
+          class="logo"
+        />
+        <div>
+          <div class="badge" style="margin-bottom: 6px;">Android · Kotlin · Jetpack Compose · Material 3</div>
+          <h1 style="margin: 0;">KING FEBRI</h1>
+          <p class="subtitle" style="margin: 2px 0 0;">com.kingfebri.febriai</p>
+        </div>
+      </div>
+      <p>
+        Proyek Android <strong>KING FEBRI</strong> telah diperbarui dengan
+        desain minimalis modern, drawer riwayat multi-sesi, dukungan format teks
+        &amp; blok kode, serta tema Otomatis / Terang / Gelap.
+      </p>
+
+      <h2>Struktur File Kotlin</h2>
+      <pre><code>app/src/main/java/com/kingfebri/febriai/
+├── MainActivity.kt
+├── data/
+│   ├── model/ChatMessage.kt         (ChatMessage, ChatSession, ThemeMode)
+│   ├── local/ChatStorage.kt         (DataStore multi-sesi + migrasi)
+│   ├── remote/GeminiApiClient.kt    (OkHttp API client di balik layar)
+│   └── repository/ChatRepository.kt
+└── ui/
+    ├── theme/Color.kt, Type.kt, Theme.kt
+    └── chat/
+        ├── ChatUiState.kt
+        ├── ChatViewModel.kt
+        ├── FormattedMessageText.kt  (paragraf, poin, blok kode + salin)
+        └── ChatScreen.kt            (top bar, drawer, 2×2 prompt, composer)</code></pre>
+
+      <h2>Cara Menjalankan di Android Studio</h2>
+      <ol>
+        <li>Buka repository ini di <strong>Android Studio</strong>.</li>
+        <li>
+          Salin <code>local.properties.example</code> menjadi
+          <code>local.properties</code> lalu isi kunci API Anda.
+        </li>
+        <li>
+          Klik <strong>Sync Project with Gradle Files</strong> dan jalankan di
+          emulator atau perangkat Android (<code>minSdk 24</code>,
+          <code>targetSdk 35</code>).
+        </li>
+      </ol>
+    </main>
+  </body>
+</html>

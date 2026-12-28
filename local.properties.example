@@ -1,0 +1,9 @@
+# Salin file ini menjadi `local.properties` (jangan commit `local.properties` ke Git).
+# Sesuaikan `sdk.dir` dengan lokasi Android SDK di komputer Anda (otomatis diisi Android Studio).
+# sdk.dir=/path/to/Android/Sdk
+
+# Masukkan API key Gemini Anda dari Google AI Studio:
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
+
+# Opsional: override nama model Gemini jika diperlukan
+# GEMINI_MODEL=gemini-helium

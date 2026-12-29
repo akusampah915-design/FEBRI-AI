@@ -10,6 +10,8 @@ import com.kingfebri.febriai.data.local.ChatStorage
 import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
+import com.kingfebri.febriai.data.model.FontScaleOption
+import com.kingfebri.febriai.data.model.ResponsePersona
 import com.kingfebri.febriai.data.model.Sender
 import com.kingfebri.febriai.data.model.ThemeMode
 import com.kingfebri.febriai.data.remote.GeminiApiClient
@@ -35,7 +37,7 @@ class ChatViewModel(
 
     private fun loadSavedData() {
         viewModelScope.launch {
-            val savedSessions = repository.loadSessions()
+            val savedSessions = sortSessions(repository.loadSessions())
             _uiState.update { state ->
                 if (state.sessions.isEmpty() && state.messages.isEmpty()) {
                     val latest = savedSessions.firstOrNull()
@@ -54,6 +56,16 @@ class ChatViewModel(
                 _uiState.update { it.copy(themeMode = mode) }
             }
         }
+        viewModelScope.launch {
+            repository.personaFlow.collect { persona ->
+                _uiState.update { it.copy(persona = persona) }
+            }
+        }
+        viewModelScope.launch {
+            repository.fontScaleFlow.collect { scale ->
+                _uiState.update { it.copy(fontScaleOption = scale) }
+            }
+        }
     }
 
     fun onInputChanged(newText: String) {
@@ -63,7 +75,6 @@ class ChatViewModel(
     fun onAttachmentSelected(uri: Uri) {
         if (_uiState.value.isProcessingAttachment) return
 
-        // Bersihkan preview lampiran lama jika pengguna menggantinya sebelum mengirim
         val previousPath = _uiState.value.pendingAttachment?.localPath
         _uiState.update {
             it.copy(
@@ -136,6 +147,7 @@ class ChatViewModel(
                 inputText = "",
                 pendingAttachment = null,
                 attachmentError = null,
+                animatingMessageId = null,
                 lastFailedPrompt = null,
                 lastFailedAttachment = null
             )
@@ -156,6 +168,7 @@ class ChatViewModel(
                 inputText = "",
                 pendingAttachment = null,
                 attachmentError = null,
+                animatingMessageId = null,
                 lastFailedPrompt = null,
                 lastFailedAttachment = null
             )
@@ -165,10 +178,26 @@ class ChatViewModel(
         }
     }
 
+    fun togglePinSession(sessionId: String) {
+        val updatedSessions = sortSessions(
+            _uiState.value.sessions.map { session ->
+                if (session.id == sessionId) {
+                    session.copy(isPinned = !session.isPinned)
+                } else {
+                    session
+                }
+            }
+        )
+        _uiState.update { it.copy(sessions = updatedSessions) }
+        viewModelScope.launch {
+            repository.saveSessions(updatedSessions)
+        }
+    }
+
     fun deleteSession(sessionId: String) {
         val currentState = _uiState.value
         val removedSession = currentState.sessions.firstOrNull { it.id == sessionId }
-        val updatedSessions = currentState.sessions.filterNot { it.id == sessionId }
+        val updatedSessions = sortSessions(currentState.sessions.filterNot { it.id == sessionId })
         val deletedActive = currentState.activeSessionId == sessionId
 
         removedSession?.messages?.forEach { msg ->
@@ -180,6 +209,7 @@ class ChatViewModel(
                 sessions = updatedSessions,
                 activeSessionId = if (deletedActive) null else state.activeSessionId,
                 messages = if (deletedActive) emptyList() else state.messages,
+                animatingMessageId = if (deletedActive) null else state.animatingMessageId,
                 lastFailedPrompt = if (deletedActive) null else state.lastFailedPrompt,
                 lastFailedAttachment = if (deletedActive) null else state.lastFailedAttachment
             )
@@ -187,6 +217,16 @@ class ChatViewModel(
 
         viewModelScope.launch {
             repository.saveSessions(updatedSessions)
+        }
+    }
+
+    fun markMessageAnimationDone(messageId: String) {
+        _uiState.update { state ->
+            if (state.animatingMessageId == messageId) {
+                state.copy(animatingMessageId = null)
+            } else {
+                state
+            }
         }
     }
 
@@ -253,6 +293,7 @@ class ChatViewModel(
                 pendingAttachment = null,
                 attachmentError = null,
                 isLoading = true,
+                animatingMessageId = null,
                 lastFailedPrompt = null,
                 lastFailedAttachment = null
             )
@@ -276,13 +317,15 @@ class ChatViewModel(
         prompt: String,
         attachment: ChatAttachment?
     ) {
+        val activePersona = _uiState.value.persona
         _uiState.update { it.copy(isLoading = true) }
 
         viewModelScope.launch {
             val result = repository.sendMessage(
                 history = history,
                 newUserMessage = prompt,
-                attachment = attachment
+                attachment = attachment,
+                persona = activePersona
             )
             val replyMessage = result.fold(
                 onSuccess = { replyText ->
@@ -317,6 +360,7 @@ class ChatViewModel(
                     sessions = updatedSessions,
                     messages = if (isStillSameSession) newMessages else it.messages,
                     isLoading = false,
+                    animatingMessageId = if (isStillSameSession && !replyMessage.isError) replyMessage.id else null,
                     lastFailedPrompt = if (isStillSameSession && replyMessage.isError) prompt else null,
                     lastFailedAttachment = if (isStillSameSession && replyMessage.isError) attachment else null
                 )
@@ -347,11 +391,19 @@ class ChatViewModel(
             id = sessionId,
             title = title,
             messages = messages,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            isPinned = existing?.isPinned ?: false
         )
 
         val remaining = sessions.filterNot { it.id == sessionId }
-        return (listOf(updatedSession) + remaining).sortedByDescending { it.updatedAt }
+        return sortSessions(listOf(updatedSession) + remaining)
+    }
+
+    private fun sortSessions(sessions: List<ChatSession>): List<ChatSession> {
+        return sessions.sortedWith(
+            compareByDescending<ChatSession> { it.isPinned }
+                .thenByDescending { it.updatedAt }
+        )
     }
 
     fun requestClearHistory() {
@@ -373,6 +425,7 @@ class ChatViewModel(
                 pendingAttachment = null,
                 attachmentError = null,
                 isLoading = false,
+                animatingMessageId = null,
                 showClearHistoryDialog = false,
                 lastFailedPrompt = null,
                 lastFailedAttachment = null
@@ -387,6 +440,20 @@ class ChatViewModel(
         _uiState.update { it.copy(themeMode = themeMode) }
         viewModelScope.launch {
             repository.saveThemeMode(themeMode)
+        }
+    }
+
+    fun setPersona(persona: ResponsePersona) {
+        _uiState.update { it.copy(persona = persona) }
+        viewModelScope.launch {
+            repository.savePersona(persona)
+        }
+    }
+
+    fun setFontScale(fontScale: FontScaleOption) {
+        _uiState.update { it.copy(fontScaleOption = fontScale) }
+        viewModelScope.launch {
+            repository.saveFontScale(fontScale)
         }
     }
 

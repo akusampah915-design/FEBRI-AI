@@ -10,12 +10,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.kingfebri.febriai.data.model.FontScaleOption
 import com.kingfebri.febriai.data.model.ThemeMode
 
 @Immutable
 data class FebriThemeExtras(
     val isDark: Boolean,
     val isNeon: Boolean,
+    val is3D: Boolean,
+    val useMonospaceBrand: Boolean,
     val accent: Color,
     val gradientStart: Color,
     val gradientEnd: Color,
@@ -27,6 +30,9 @@ data class FebriThemeExtras(
     val composerBorderStart: Color,
     val composerBorderEnd: Color,
     val logoGlowColor: Color,
+    val depthShadowColor: Color,
+    val depthHighlightColor: Color,
+    val gridColor: Color,
     val codeBlockBackground: Color,
     val codeBlockHeader: Color,
     val codeBlockText: Color,
@@ -48,6 +54,8 @@ private data class NeonSpec(
     val codeBackground: Color,
     val codeHeader: Color,
     val codeBorder: Color,
+    val is3D: Boolean = false,
+    val useMonospaceBrand: Boolean = false,
     val glowAlpha: Float = 0.28f
 )
 
@@ -76,17 +84,22 @@ private fun NeonSpec.toColorScheme(): ColorScheme = darkColorScheme(
 private fun NeonSpec.toExtras(): FebriThemeExtras = FebriThemeExtras(
     isDark = true,
     isNeon = true,
+    is3D = is3D,
+    useMonospaceBrand = useMonospaceBrand,
     accent = accent,
     gradientStart = gradientStart,
     gradientEnd = gradientEnd,
     aiCardSurface = surface,
-    aiCardBorder = outline,
+    aiCardBorder = if (is3D) accent.copy(alpha = 0.42f) else outline,
     userBubbleSurface = userBubbleSurface,
-    userBubbleBorder = accent.copy(alpha = 0.45f),
+    userBubbleBorder = accent.copy(alpha = if (is3D) 0.65f else 0.45f),
     composerSurface = surface,
     composerBorderStart = gradientStart,
     composerBorderEnd = gradientEnd,
     logoGlowColor = gradientStart.copy(alpha = glowAlpha),
+    depthShadowColor = Color.Black.copy(alpha = if (is3D) 0.65f else 0.35f),
+    depthHighlightColor = accent.copy(alpha = if (is3D) 0.42f else 0.14f),
+    gridColor = if (is3D) accent.copy(alpha = 0.22f) else Color.Transparent,
     codeBlockBackground = codeBackground,
     codeBlockHeader = codeHeader,
     codeBlockText = DarkTextPrimary,
@@ -97,6 +110,8 @@ private fun NeonSpec.toExtras(): FebriThemeExtras = FebriThemeExtras(
 private val LightExtras = FebriThemeExtras(
     isDark = false,
     isNeon = false,
+    is3D = false,
+    useMonospaceBrand = false,
     accent = Color(0xFF2563EB),
     gradientStart = Color(0xFF7C3AED),
     gradientEnd = Color(0xFF2563EB),
@@ -108,6 +123,9 @@ private val LightExtras = FebriThemeExtras(
     composerBorderStart = Color(0xFFCBD5E1),
     composerBorderEnd = Color(0xFFCBD5E1),
     logoGlowColor = Color(0xFF7C3AED).copy(alpha = 0.14f),
+    depthShadowColor = Color(0xFF0F172A).copy(alpha = 0.08f),
+    depthHighlightColor = Color.White.copy(alpha = 0.7f),
+    gridColor = Color.Transparent,
     codeBlockBackground = CodeBlockBackground,
     codeBlockHeader = CodeBlockHeader,
     codeBlockText = CodeBlockText,
@@ -118,6 +136,8 @@ private val LightExtras = FebriThemeExtras(
 private val DarkExtras = FebriThemeExtras(
     isDark = true,
     isNeon = false,
+    is3D = false,
+    useMonospaceBrand = false,
     accent = Color(0xFF60A5FA),
     gradientStart = Color(0xFF64748B),
     gradientEnd = Color(0xFF94A3B8),
@@ -129,6 +149,9 @@ private val DarkExtras = FebriThemeExtras(
     composerBorderStart = Color(0xFF3B4458),
     composerBorderEnd = Color(0xFF525E78),
     logoGlowColor = Color(0xFF38BDF8).copy(alpha = 0.16f),
+    depthShadowColor = Color.Black.copy(alpha = 0.35f),
+    depthHighlightColor = Color.White.copy(alpha = 0.08f),
+    gridColor = Color.Transparent,
     codeBlockBackground = CodeBlockBackground,
     codeBlockHeader = CodeBlockHeader,
     codeBlockText = CodeBlockText,
@@ -180,6 +203,103 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = OnErrorContainerDark
 )
 
+// === 5 TEMA KHUSUS 3D ===
+private val Cyberpunk3DSpec = NeonSpec(
+    background = Cyberpunk3DBackground,
+    surface = Cyberpunk3DSurface,
+    surfaceVariant = Cyberpunk3DSurfaceVariant,
+    outline = Cyberpunk3DOutline,
+    accent = Cyberpunk3DAccent,
+    gradientStart = Cyberpunk3DGradientStart,
+    gradientEnd = Cyberpunk3DGradientEnd,
+    onPrimary = Cyberpunk3DOnPrimary,
+    onSecondary = Cyberpunk3DOnPrimary,
+    userBubbleSurface = Color(0xFF1A1E34),
+    codeBackground = Color(0xFF06070D),
+    codeHeader = Color(0xFF151828),
+    codeBorder = Color(0xFF2E3858),
+    is3D = true,
+    useMonospaceBrand = true,
+    glowAlpha = 0.34f
+)
+
+private val Matrix3DSpec = NeonSpec(
+    background = Matrix3DBackground,
+    surface = Matrix3DSurface,
+    surfaceVariant = Matrix3DSurfaceVariant,
+    outline = Matrix3DOutline,
+    accent = Matrix3DAccent,
+    gradientStart = Matrix3DGradientStart,
+    gradientEnd = Matrix3DGradientEnd,
+    onPrimary = Matrix3DOnPrimary,
+    onSecondary = Matrix3DOnPrimary,
+    userBubbleSurface = Color(0xFF0A2112),
+    codeBackground = Color(0xFF020703),
+    codeHeader = Color(0xFF081A0D),
+    codeBorder = Color(0xFF184A26),
+    is3D = true,
+    useMonospaceBrand = true,
+    glowAlpha = 0.30f
+)
+
+private val Synthwave3DSpec = NeonSpec(
+    background = Synthwave3DBackground,
+    surface = Synthwave3DSurface,
+    surfaceVariant = Synthwave3DSurfaceVariant,
+    outline = Synthwave3DOutline,
+    accent = Synthwave3DAccent,
+    gradientStart = Synthwave3DGradientStart,
+    gradientEnd = Synthwave3DGradientEnd,
+    onPrimary = Synthwave3DOnPrimary,
+    onSecondary = Synthwave3DOnPrimary,
+    userBubbleSurface = Color(0xFF2E1552),
+    codeBackground = Color(0xFF0D041A),
+    codeHeader = Color(0xFF220E3F),
+    codeBorder = Color(0xFF4F247F),
+    is3D = true,
+    useMonospaceBrand = false,
+    glowAlpha = 0.34f
+)
+
+private val Oled3DSpec = NeonSpec(
+    background = Oled3DBackground,
+    surface = Oled3DSurface,
+    surfaceVariant = Oled3DSurfaceVariant,
+    outline = Oled3DOutline,
+    accent = Oled3DAccent,
+    gradientStart = Oled3DGradientStart,
+    gradientEnd = Oled3DGradientEnd,
+    onPrimary = Oled3DOnPrimary,
+    onSecondary = Oled3DOnPrimary,
+    userBubbleSurface = Color(0xFF161A24),
+    codeBackground = Color(0xFF040507),
+    codeHeader = Color(0xFF11141C),
+    codeBorder = Color(0xFF2C3448),
+    is3D = true,
+    useMonospaceBrand = false,
+    glowAlpha = 0.24f
+)
+
+private val Crimson3DSpec = NeonSpec(
+    background = Crimson3DBackground,
+    surface = Crimson3DSurface,
+    surfaceVariant = Crimson3DSurfaceVariant,
+    outline = Crimson3DOutline,
+    accent = Crimson3DAccent,
+    gradientStart = Crimson3DGradientStart,
+    gradientEnd = Crimson3DGradientEnd,
+    onPrimary = Crimson3DOnPrimary,
+    onSecondary = Crimson3DOnPrimary,
+    userBubbleSurface = Color(0xFF2A141A),
+    codeBackground = Color(0xFF08080A),
+    codeHeader = Color(0xFF1C1317),
+    codeBorder = Color(0xFF47212B),
+    is3D = true,
+    useMonospaceBrand = true,
+    glowAlpha = 0.32f
+)
+
+// === TEMA NEON STANDAR ===
 private val NeonNightSpec = NeonSpec(
     background = NeonNightBackground,
     surface = NeonNightSurface,
@@ -407,6 +527,11 @@ private val NeonCobaltSpec = NeonSpec(
 )
 
 private fun neonSpecFor(mode: ThemeMode): NeonSpec? = when (mode) {
+    ThemeMode.CYBERPUNK_3D -> Cyberpunk3DSpec
+    ThemeMode.MATRIX_3D -> Matrix3DSpec
+    ThemeMode.SYNTHWAVE_3D -> Synthwave3DSpec
+    ThemeMode.OLED_3D -> Oled3DSpec
+    ThemeMode.CRIMSON_3D -> Crimson3DSpec
     ThemeMode.NEON_NIGHT -> NeonNightSpec
     ThemeMode.NEON_CYBER -> NeonCyberSpec
     ThemeMode.NEON_MAGENTA -> NeonMagentaSpec
@@ -456,6 +581,7 @@ fun swatchForTheme(mode: ThemeMode): ThemeSwatch {
 @Composable
 fun FebriAiTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    fontScaleOption: FontScaleOption = FontScaleOption.NORMAL,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -473,7 +599,7 @@ fun FebriAiTheme(
     CompositionLocalProvider(LocalFebriThemeExtras provides extras) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = FebriAiTypography,
+            typography = buildFebriTypography(fontScaleOption.multiplier),
             content = content
         )
     }

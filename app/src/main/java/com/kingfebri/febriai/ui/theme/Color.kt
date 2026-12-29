@@ -54,6 +54,60 @@ val OnErrorDark = Color(0xFF450A0A)
 val ErrorContainerDark = Color(0xFF3B1A1A)
 val OnErrorContainerDark = Color(0xFFFECACA)
 
+// === 5 TEMA KHUSUS 3D ===
+
+// Cyberpunk 3D — Night City kuning neon + cyan elektrik
+val Cyberpunk3DBackground = Color(0xFF09090F)
+val Cyberpunk3DSurface = Color(0xFF12131F)
+val Cyberpunk3DSurfaceVariant = Color(0xFF191C2E)
+val Cyberpunk3DOutline = Color(0xFF2B314D)
+val Cyberpunk3DAccent = Color(0xFF00F0FF)
+val Cyberpunk3DGradientStart = Color(0xFFFCEE0A)
+val Cyberpunk3DGradientEnd = Color(0xFF00F0FF)
+val Cyberpunk3DOnPrimary = Color(0xFF061116)
+
+// Matrix 3D — hitam OLED + hijau fosfor terminal
+val Matrix3DBackground = Color(0xFF000000)
+val Matrix3DSurface = Color(0xFF07120A)
+val Matrix3DSurfaceVariant = Color(0xFF0C1F11)
+val Matrix3DOutline = Color(0xFF164222)
+val Matrix3DAccent = Color(0xFF00FF41)
+val Matrix3DGradientStart = Color(0xFF00C853)
+val Matrix3DGradientEnd = Color(0xFF00FF41)
+val Matrix3DOnPrimary = Color(0xFF021407)
+
+// Synthwave 3D — retro 80an ungu malam, magenta & oranye senja
+val Synthwave3DBackground = Color(0xFF140826)
+val Synthwave3DSurface = Color(0xFF1E0E38)
+val Synthwave3DSurfaceVariant = Color(0xFF29144B)
+val Synthwave3DOutline = Color(0xFF422270)
+val Synthwave3DAccent = Color(0xFFFF2A85)
+val Synthwave3DGradientStart = Color(0xFFFF2A85)
+val Synthwave3DGradientEnd = Color(0xFFFF9E00)
+val Synthwave3DOnPrimary = Color(0xFF260314)
+
+// OLED 3D — hitam pekat AMOLED + kilau kaca perak-biru
+val Oled3DBackground = Color(0xFF000000)
+val Oled3DSurface = Color(0xFF0B0D12)
+val Oled3DSurfaceVariant = Color(0xFF141821)
+val Oled3DOutline = Color(0xFF283042)
+val Oled3DAccent = Color(0xFFE2E8F0)
+val Oled3DGradientStart = Color(0xFF94A3B8)
+val Oled3DGradientEnd = Color(0xFFF8FAFC)
+val Oled3DOnPrimary = Color(0xFF06080B)
+
+// Crimson 3D — karbon gaming + merah tajam & aksen biru es
+val Crimson3DBackground = Color(0xFF0C0C0E)
+val Crimson3DSurface = Color(0xFF16161B)
+val Crimson3DSurfaceVariant = Color(0xFF21181C)
+val Crimson3DOutline = Color(0xFF3E2229)
+val Crimson3DAccent = Color(0xFFFF2E43)
+val Crimson3DGradientStart = Color(0xFFFF2E43)
+val Crimson3DGradientEnd = Color(0xFF38BDF8)
+val Crimson3DOnPrimary = Color(0xFFFFFFFF)
+
+// === TEMA NEON ===
+
 // Neon Malam — #0B0D17, permukaan #151827, gradasi #7C3AED -> #2563EB, aksen #22D3EE
 val NeonNightBackground = Color(0xFF0B0D17)
 val NeonNightSurface = Color(0xFF151827)

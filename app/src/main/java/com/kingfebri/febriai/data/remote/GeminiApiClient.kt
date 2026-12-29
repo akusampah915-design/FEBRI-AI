@@ -59,7 +59,8 @@ class GeminiApiClient(
     suspend fun generateReply(
         history: List<ChatMessage>,
         newUserMessage: String,
-        attachment: ChatAttachment? = null
+        attachment: ChatAttachment? = null,
+        personaInstruction: String? = null
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty() || cleanKey.equals(PLACEHOLDER_KEY, ignoreCase = true)) {
@@ -70,7 +71,7 @@ class GeminiApiClient(
 
         val cleanModel = model.trim().ifEmpty { DEFAULT_MODEL }
         val url = "$BASE_URL/$cleanModel:generateContent"
-        val payload = buildRequestBody(history, newUserMessage, attachment)
+        val payload = buildRequestBody(history, newUserMessage, attachment, personaInstruction)
 
         val request = Request.Builder()
             .url(url)
@@ -146,7 +147,8 @@ class GeminiApiClient(
     private fun buildRequestBody(
         history: List<ChatMessage>,
         newUserMessage: String,
-        currentAttachment: ChatAttachment?
+        currentAttachment: ChatAttachment?,
+        personaInstruction: String?
     ): String {
         val recentMessages = history
             .filter { !it.isError && (it.text.isNotBlank() || it.attachment != null) }
@@ -208,12 +210,18 @@ class GeminiApiClient(
             )
         }
 
+        val finalSystemInstruction = if (!personaInstruction.isNullOrBlank()) {
+            "$SYSTEM_INSTRUCTION $personaInstruction"
+        } else {
+            SYSTEM_INSTRUCTION
+        }
+
         val root = JSONObject()
             .put(
                 "system_instruction",
                 JSONObject().put(
                     "parts",
-                    JSONArray().put(JSONObject().put("text", SYSTEM_INSTRUCTION))
+                    JSONArray().put(JSONObject().put("text", finalSystemInstruction))
                 )
             )
             .put("contents", contents)

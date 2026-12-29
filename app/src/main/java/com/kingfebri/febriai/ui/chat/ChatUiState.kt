@@ -3,6 +3,8 @@ package com.kingfebri.febriai.ui.chat
 import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
+import com.kingfebri.febriai.data.model.FontScaleOption
+import com.kingfebri.febriai.data.model.ResponsePersona
 import com.kingfebri.febriai.data.model.ThemeMode
 
 data class QuickPrompt(
@@ -22,6 +24,9 @@ data class ChatUiState(
     val isLoading: Boolean = false,
     val showClearHistoryDialog: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val persona: ResponsePersona = ResponsePersona.CASUAL,
+    val fontScaleOption: FontScaleOption = FontScaleOption.NORMAL,
+    val animatingMessageId: String? = null,
     val lastFailedPrompt: String? = null,
     val lastFailedAttachment: ChatAttachment? = null
 ) {

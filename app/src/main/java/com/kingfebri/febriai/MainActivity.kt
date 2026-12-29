@@ -22,7 +22,10 @@ class MainActivity : ComponentActivity() {
             )
             val uiState by chatViewModel.uiState.collectAsStateWithLifecycle()
 
-            FebriAiTheme(themeMode = uiState.themeMode) {
+            FebriAiTheme(
+                themeMode = uiState.themeMode,
+                fontScaleOption = uiState.fontScaleOption
+            ) {
                 ChatScreen(
                     uiState = uiState,
                     onInputChanged = chatViewModel::onInputChanged,
@@ -34,11 +37,15 @@ class MainActivity : ComponentActivity() {
                     onRetryClick = chatViewModel::retryLastFailedMessage,
                     onNewChatClick = chatViewModel::startNewChat,
                     onSelectSession = chatViewModel::selectSession,
+                    onTogglePinSession = chatViewModel::togglePinSession,
                     onDeleteSession = chatViewModel::deleteSession,
                     onRequestClearHistory = chatViewModel::requestClearHistory,
                     onDismissClearHistoryDialog = chatViewModel::dismissClearHistoryDialog,
                     onConfirmClearHistory = chatViewModel::confirmClearHistory,
-                    onSelectTheme = chatViewModel::setThemeMode
+                    onSelectTheme = chatViewModel::setThemeMode,
+                    onSelectPersona = chatViewModel::setPersona,
+                    onSelectFontScale = chatViewModel::setFontScale,
+                    onMessageAnimationDone = chatViewModel::markMessageAnimationDone
                 )
             }
         }

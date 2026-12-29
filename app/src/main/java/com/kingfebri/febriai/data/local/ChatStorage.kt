@@ -7,8 +7,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kingfebri.febriai.data.model.ChatAttachment
 import com.kingfebri.febriai.data.model.ChatMessage
 import com.kingfebri.febriai.data.model.ChatSession
+import com.kingfebri.febriai.data.model.FontScaleOption
+import com.kingfebri.febriai.data.model.ResponsePersona
 import com.kingfebri.febriai.data.model.Sender
 import com.kingfebri.febriai.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -30,9 +33,26 @@ class ChatStorage(private val context: Context) {
         val KEY_SESSIONS = stringPreferencesKey("chat_sessions_json")
         val KEY_LEGACY_MESSAGES = stringPreferencesKey("chat_messages_json")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_PERSONA = stringPreferencesKey("response_persona")
+        val KEY_FONT_SCALE = stringPreferencesKey("font_scale_option")
     }
 
-    val themeModeFlow: Flow<ThemeMode> = context.chatDataStore.data
+    val themeModeFlow: Flow<ThemeMode> = preferencesFlow().map { prefs ->
+        val raw = prefs[KEY_THEME_MODE]
+        ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    }
+
+    val personaFlow: Flow<ResponsePersona> = preferencesFlow().map { prefs ->
+        val raw = prefs[KEY_PERSONA]
+        ResponsePersona.entries.firstOrNull { it.name == raw } ?: ResponsePersona.CASUAL
+    }
+
+    val fontScaleFlow: Flow<FontScaleOption> = preferencesFlow().map { prefs ->
+        val raw = prefs[KEY_FONT_SCALE]
+        FontScaleOption.entries.firstOrNull { it.name == raw } ?: FontScaleOption.NORMAL
+    }
+
+    private fun preferencesFlow(): Flow<Preferences> = context.chatDataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -40,18 +60,13 @@ class ChatStorage(private val context: Context) {
                 throw exception
             }
         }
-        .map { prefs ->
-            val raw = prefs[KEY_THEME_MODE]
-            ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
-        }
 
     suspend fun loadSessions(): List<ChatSession> {
         return try {
             val prefs = context.chatDataStore.data.first()
             val rawSessions = prefs[KEY_SESSIONS].orEmpty()
             if (rawSessions.isNotBlank()) {
-                return deserializeSessions(rawSessions)
-                    .sortedByDescending { it.updatedAt }
+                return sortSessions(deserializeSessions(rawSessions))
             }
 
             // Migrasi otomatis dari format riwayat tunggal versi sebelumnya
@@ -85,7 +100,7 @@ class ChatStorage(private val context: Context) {
     }
 
     suspend fun saveSessions(sessions: List<ChatSession>) {
-        val json = serializeSessions(sessions.sortedByDescending { it.updatedAt })
+        val json = serializeSessions(sortSessions(sessions))
         context.chatDataStore.edit { prefs ->
             prefs[KEY_SESSIONS] = json
             prefs.remove(KEY_LEGACY_MESSAGES)
@@ -105,6 +120,25 @@ class ChatStorage(private val context: Context) {
         }
     }
 
+    suspend fun savePersona(persona: ResponsePersona) {
+        context.chatDataStore.edit { prefs ->
+            prefs[KEY_PERSONA] = persona.name
+        }
+    }
+
+    suspend fun saveFontScale(fontScale: FontScaleOption) {
+        context.chatDataStore.edit { prefs ->
+            prefs[KEY_FONT_SCALE] = fontScale.name
+        }
+    }
+
+    private fun sortSessions(sessions: List<ChatSession>): List<ChatSession> {
+        return sessions.sortedWith(
+            compareByDescending<ChatSession> { it.isPinned }
+                .thenByDescending { it.updatedAt }
+        )
+    }
+
     private fun serializeSessions(sessions: List<ChatSession>): String {
         val array = JSONArray()
         sessions.forEach { session ->
@@ -112,6 +146,7 @@ class ChatStorage(private val context: Context) {
                 .put("id", session.id)
                 .put("title", session.title)
                 .put("updatedAt", session.updatedAt)
+                .put("isPinned", session.isPinned)
                 .put("messages", serializeMessagesArray(session.messages))
             array.put(obj)
         }
@@ -130,7 +165,8 @@ class ChatStorage(private val context: Context) {
                     id = obj.optString("id", UUID.randomUUID().toString()),
                     title = obj.optString("title", "Obrolan baru").ifBlank { "Obrolan baru" },
                     messages = messages,
-                    updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                    updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                    isPinned = obj.optBoolean("isPinned", false)
                 )
             )
         }
@@ -172,7 +208,7 @@ class ChatStorage(private val context: Context) {
             val text = obj.optString("text", "")
             val attObj = obj.optJSONObject("attachment")
             val attachment = attObj?.let {
-                com.kingfebri.febriai.data.model.ChatAttachment(
+                ChatAttachment(
                     id = it.optString("id", UUID.randomUUID().toString()),
                     displayName = it.optString("displayName", "lampiran"),
                     mimeType = it.optString("mimeType", "application/octet-stream"),
